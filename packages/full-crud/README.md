@@ -1,16 +1,110 @@
-# full-crud
+# full-crud v2
 
-TypeScript-first, framework-agnostic, database-agnostic CRUD engine for Node.js and Edge runtimes.
+**TypeScript-first, framework-agnostic, and database-agnostic CRUD engine for Node.js (18/20/22+) and Edge runtimes.**
 
-## Installation
+Define your resource rules once — filtering, pagination, validation, hooks, RBAC, multi-tenant row-level scoping, soft deletes, bulk operations, and OpenAPI 3.1 docs — and run them on **Express**, **Fastify**, or **Hono** backed by **Prisma**, **Drizzle**, **Mongoose**, **MSSQL**, or **Memory**.
 
-\ash
-npm install full-crud
-\\n
-## Documentation
+---
 
-See the [full-crud v2 documentation](https://github.com/abdelazizmarhoum/full-crud#readme) for full usage guides, examples, and API reference.
+## Architecture
+
+```text
+[ Express / Fastify / Hono ]  →  [ @full-crud/core ]  →  [ Prisma / Drizzle / Mongoose / MSSQL / Memory ]
+```
+
+## Packages
+
+| Package | Description |
+| :--- | :--- |
+| [`full-crud`](./packages/full-crud) | Root meta-package re-exporting `@full-crud/core` |
+| [`@full-crud/core`](./packages/core) | Core CRUD engine, safe Query AST, offset & cursor pagination, Standard Schema validation, hooks, RBAC/scoping, soft deletes, bulk ops, `MemoryAdapter` |
+| [`@full-crud/express`](./packages/express) | Express v4 & v5 router adapter + `autowireExpress` |
+| [`@full-crud/fastify`](./packages/fastify) | Native Fastify plugin adapter |
+| [`@full-crud/hono`](./packages/hono) | Pure Web Standards Hono adapter (Node, Bun, Deno, Cloudflare Workers) |
+| [`@full-crud/adapter-prisma`](./packages/adapter-prisma) | Prisma ORM adapter (PostgreSQL, MySQL, SQLite, SQL Server, MongoDB) |
+| [`@full-crud/adapter-drizzle`](./packages/adapter-drizzle) | Drizzle ORM adapter (PostgreSQL, MySQL, SQLite, Edge DBs) |
+| [`@full-crud/adapter-mongoose`](./packages/adapter-mongoose) | Mongoose ODM adapter (MongoDB) |
+| [`@full-crud/adapter-mssql`](./packages/adapter-mssql) | Direct Microsoft SQL Server adapter (`mssql`, supports SQL Auth & Windows Auth) |
+| [`@full-crud/openapi`](./packages/openapi) | OpenAPI 3.1 spec generator + Scalar & Swagger UI HTML helpers |
+| [`@full-crud/compliance-tests`](./packages/compliance-tests) | Shared Vitest compliance suite for validating any database adapter |
+
+---
+
+## Quick Start
+
+### 1. Define a Resource (Framework & DB Agnostic)
+
+```ts
+import { defineResource, EXTENDED_OPERATIONS } from '@full-crud/core';
+import { prismaAdapter } from '@full-crud/adapter-prisma'; // or drizzleAdapter / mongooseAdapter / mssqlAdapter / memoryAdapter
+
+export const usersResource = defineResource({
+  name: 'users',
+  adapter: prismaAdapter(prisma.user),
+  operations: [...EXTENDED_OPERATIONS],
+  filterableFields: ['role', 'status', 'age'],
+  sortableFields: ['createdAt', 'name', 'age'],
+  selectableFields: ['id', 'name', 'email', 'role'],
+  searchableFields: ['name', 'email'],
+  hiddenFields: ['passwordHash'],
+  pagination: { mode: 'both', defaultLimit: 20, maxLimit: 100 },
+  softDelete: { enabled: true, field: 'deletedAt' },
+  policies: {
+    authorize: (op, ctx) => op !== 'delete' || ctx.user?.role === 'admin',
+    scope: (_op, ctx) => ({ orgId: ctx.user.orgId }),
+  },
+});
+```
+
+### 2. Mount in Express, Fastify, or Hono
+
+```ts
+// Express (v4 & v5)
+import { expressCrud } from '@full-crud/express';
+app.use('/api/users', expressCrud(usersResource));
+
+// Fastify
+import { fastifyCrud } from '@full-crud/fastify';
+app.register(fastifyCrud, { prefix: '/api/users', resource: usersResource });
+
+// Hono (Node / Bun / Deno / Cloudflare Workers)
+import { honoCrud } from '@full-crud/hono';
+app.route('/api/users', honoCrud(usersResource));
+```
+
+### 3. Auto-Generate OpenAPI 3.1 Docs
+
+```ts
+import { generateOpenApiSpec, createScalarHtml } from '@full-crud/openapi';
+
+const spec = generateOpenApiSpec([usersResource], { title: 'My API', version: '2.0.0' });
+app.get('/openapi.json', (_req, res) => res.json(spec));
+app.get('/docs', (_req, res) => res.type('html').send(createScalarHtml('/openapi.json')));
+```
+
+---
+
+## Built-In Query Capabilities
+
+- **Operators**: `?age[gte]=18&age[lt]=65&role[in]=admin,editor&name[contains]=ali&bio[isNull]=true`
+- **Search**: `?search=alice`
+- **Sorting**: `?sort=-createdAt,name`
+- **Field Selection**: `?fields=id,name,email` (enforces `selectableFields` & strips `hiddenFields`)
+- **Pagination**: Offset (`?page=2&limit=20`) and Cursor (`?cursor=...&limit=20`)
+- **Soft Deletes**: `?includeDeleted=true` and `POST /:id/restore`
+- **Bulk Operations**: `POST /bulk` and `DELETE /bulk`
+
+---
+
+## Development
+
+```bash
+pnpm install        # Install workspace dependencies
+pnpm build          # Build ESM + CJS + .d.ts for all packages
+pnpm typecheck      # Strict TypeScript check across all packages
+pnpm test           # Run all unit, HTTP, and DB compliance tests
+```
 
 ## License
 
-MIT © MARHOUM Abdelaziz
+MIT © [MARHOUM Abdelaziz](https://github.com/abdelazizmarhoum)
