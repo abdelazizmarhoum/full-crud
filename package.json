@@ -1,34 +1,32 @@
 {
-  "name": "full-crud",
-  "version": "1.0.0",
-  "description": "Zero-boilerplate CRUD factory for Express and Mongoose. Autowire your entire API in one line.",
-  "main": "src/index.js",
-  "files": [
-    "src",
-    "index.d.ts",
-    "README.md"
-  ],
-  "types": "index.d.ts",
-  "scripts": {
-    "test": "node test.js"
+  "name": "full-crud-monorepo",
+  "private": true,
+  "version": "2.0.0-alpha.0",
+  "description": "TypeScript-first, framework-agnostic, database-agnostic CRUD engine for Node.js and modern JS runtimes.",
+  "engines": {
+    "node": ">=18.0.0"
   },
-  "keywords": [
-    "express",
-    "mongoose",
-    "crud",
-    "rest",
-    "api",
-    "factory",
-    "autowire",
-    "boilerplate",
-    "backend",
-    "controller",
-    "mern"
-  ],
+  "packageManager": "pnpm@10.20.0",
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:v1": "node test.js"
+  },
   "author": "MARHOUM Abdelaziz",
   "license": "MIT",
-  "peerDependencies": {
-    "express": "*",
-    "mongoose": "*"
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@vitest/coverage-v8": "^3.0.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }

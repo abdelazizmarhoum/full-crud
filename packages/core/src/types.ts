@@ -1,0 +1,208 @@
+import type { CrudError, CrudErrorBody } from './errors.js';
+
+export type CrudOperation = 'list' | 'get' | 'create' | 'update' | 'patch' | 'delete';
+
+export const ALL_OPERATIONS: readonly CrudOperation[] = [
+  'list',
+  'get',
+  'create',
+  'update',
+  'patch',
+  'delete',
+] as const;
+
+export type FilterOperator =
+  | 'eq'
+  | 'ne'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+  | 'in'
+  | 'nin'
+  | 'contains'
+  | 'startsWith'
+  | 'endsWith'
+  | 'isNull';
+
+export interface FilterCondition {
+  field: string;
+  op: FilterOperator;
+  value: unknown;
+}
+
+export interface FilterAST {
+  conditions: FilterCondition[];
+  search?: {
+    term: string;
+    fields: string[];
+  };
+}
+
+export interface SortField {
+  field: string;
+  dir: 'asc' | 'desc';
+}
+
+export interface CompiledQuery {
+  filter: FilterAST;
+  sort: SortField[];
+  select?: string[];
+  include?: string[];
+  pagination: {
+    page: number;
+    limit: number;
+    skip: number;
+    cursor?: string;
+  };
+}
+
+export interface ReadOptions {
+  select?: string[];
+  include?: string[];
+}
+
+export interface FindManyResult<T> {
+  items: T[];
+  total?: number;
+  nextCursor?: string | null;
+}
+
+export interface CrudAdapter<
+  T extends Record<string, unknown> = Record<string, unknown>,
+  ID = string,
+> {
+  readonly name: string;
+
+  findMany(query: CompiledQuery): Promise<FindManyResult<T>>;
+  findById(id: ID, options?: ReadOptions): Promise<T | null>;
+  create(data: Partial<T>): Promise<T>;
+  update(id: ID, data: Partial<T>): Promise<T | null>;
+  delete(id: ID): Promise<T | null>;
+  count(filter: FilterAST): Promise<number>;
+
+  // Optional extended capabilities
+  createMany?(data: Partial<T>[]): Promise<T[]>;
+  deleteMany?(filter: FilterAST): Promise<number>;
+  softDelete?(id: ID, field: string): Promise<T | null>;
+  restore?(id: ID, field: string): Promise<T | null>;
+
+  // Maps ORM/DB-specific errors into standardized CrudError instances
+  mapError?(error: unknown): CrudError | null;
+}
+
+export interface PaginationOptions {
+  defaultLimit?: number;
+  maxLimit?: number;
+}
+
+export interface ResolvedPaginationOptions {
+  defaultLimit: number;
+  maxLimit: number;
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrev: boolean;
+}
+
+export interface CrudContext<TUser = unknown> {
+  operation: CrudOperation;
+  params?: Record<string, string>;
+  query?: Record<string, unknown>;
+  body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
+  user?: TUser;
+  raw?: {
+    req?: unknown;
+    res?: unknown;
+  };
+}
+
+export type PartialCrudContext<TUser = unknown> = Omit<CrudContext<TUser>, 'operation'>;
+
+export interface CrudSuccessBody<T = unknown> {
+  success: true;
+  data: T;
+  count?: number;
+  pagination?: PaginationMeta;
+  message?: string;
+}
+
+export interface CrudFailureBody {
+  success: false;
+  error: CrudErrorBody;
+}
+
+export interface CrudResponse<T = unknown> {
+  status: number;
+  body: CrudSuccessBody<T> | CrudFailureBody;
+  headers?: Record<string, string>;
+}
+
+export type MaybePromise<T> = T | Promise<T>;
+
+export interface ResourceHooks<
+  T extends Record<string, unknown> = Record<string, unknown>,
+  ID = string,
+  TUser = unknown,
+> {
+  beforeList?: (query: CompiledQuery, ctx: CrudContext<TUser>) => MaybePromise<CompiledQuery | void>;
+  afterList?: (
+    result: { items: T[]; pagination: PaginationMeta },
+    ctx: CrudContext<TUser>,
+  ) => MaybePromise<void>;
+  beforeGet?: (id: ID, ctx: CrudContext<TUser>) => MaybePromise<ID | void>;
+  afterGet?: (record: T, ctx: CrudContext<TUser>) => MaybePromise<void>;
+  beforeCreate?: (data: Partial<T>, ctx: CrudContext<TUser>) => MaybePromise<Partial<T> | void>;
+  afterCreate?: (record: T, ctx: CrudContext<TUser>) => MaybePromise<void>;
+  beforeUpdate?: (
+    id: ID,
+    data: Partial<T>,
+    ctx: CrudContext<TUser>,
+  ) => MaybePromise<Partial<T> | void>;
+  afterUpdate?: (record: T, ctx: CrudContext<TUser>) => MaybePromise<void>;
+  beforeDelete?: (id: ID, ctx: CrudContext<TUser>) => MaybePromise<void>;
+  afterDelete?: (record: T, ctx: CrudContext<TUser>) => MaybePromise<void>;
+}
+
+export interface ResourceConfig<
+  T extends Record<string, unknown> = Record<string, unknown>,
+  ID = string,
+  TUser = unknown,
+> {
+  name: string;
+  adapter: CrudAdapter<T, ID>;
+  idField?: string;
+  operations?: CrudOperation[];
+  pagination?: PaginationOptions;
+  defaultSort?: SortField[];
+  hiddenFields?: string[];
+  hooks?: ResourceHooks<T, ID, TUser>;
+  isProduction?: boolean;
+}
+
+export interface ResolvedResourceConfig<
+  T extends Record<string, unknown> = Record<string, unknown>,
+  ID = string,
+  TUser = unknown,
+> {
+  name: string;
+  adapter: CrudAdapter<T, ID>;
+  idField: string;
+  operations: CrudOperation[];
+  pagination: ResolvedPaginationOptions;
+  defaultSort: SortField[];
+  hiddenFields: string[];
+  hooks: ResourceHooks<T, ID, TUser>;
+  isProduction?: boolean;
+}
+
+export interface HttpAdapter<TResource, TOutput> {
+  readonly name: string;
+  mount(resource: TResource): TOutput;
+}
