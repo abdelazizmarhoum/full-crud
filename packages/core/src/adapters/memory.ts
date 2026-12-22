@@ -1,3 +1,4 @@
+import { decodeCursor, encodeCursor } from '../pagination.js';
 import type {
   CompiledQuery,
   CrudAdapter,
@@ -156,7 +157,13 @@ export class MemoryAdapter<
     this.idField = options.idField ?? 'id';
     this.timestamps = options.timestamps ?? true;
     this.idGenerator =
-      options.idGenerator ?? (() => String(this.sequence++) as unknown as ID);
+      options.idGenerator ??
+      (() => {
+        while (this.store.some((item) => String(item[this.idField]) === String(this.sequence))) {
+          this.sequence++;
+        }
+        return String(this.sequence++) as unknown as ID;
+      });
 
     if (options.initialData) {
       this.seed(options.initialData);
@@ -182,12 +189,30 @@ export class MemoryAdapter<
     const filtered = this.store.filter((item) => matchesFilter(item, query.filter));
     const total = filtered.length;
     const sorted = applySort(filtered, query.sort);
-    const paged = sorted.slice(
-      query.pagination.skip,
-      query.pagination.skip + query.pagination.limit,
-    );
-    const items = paged.map((item) => applySelect(item, query.select));
-    return { items, total };
+
+    let startIndex = query.pagination.skip;
+    if (query.pagination.cursor) {
+      const decoded = decodeCursor(query.pagination.cursor);
+      const cursorIdx = sorted.findIndex(
+        (item) => String(item[this.idField]) === String(decoded.id),
+      );
+      if (cursorIdx === -1) {
+        return { items: [], total, nextCursor: null };
+      }
+      startIndex = cursorIdx + 1;
+    }
+
+    const slice = sorted.slice(startIndex, startIndex + query.pagination.limit + 1);
+    const hasMore = slice.length > query.pagination.limit;
+    const pageItems = hasMore ? slice.slice(0, query.pagination.limit) : slice;
+    const lastItem = pageItems[pageItems.length - 1];
+    const nextCursor =
+      hasMore && lastItem !== undefined
+        ? encodeCursor({ id: lastItem[this.idField] as string | number })
+        : null;
+
+    const items = pageItems.map((item) => applySelect(item, query.select));
+    return { items, total, nextCursor };
   }
 
   public async findById(id: ID, options?: ReadOptions): Promise<T | null> {

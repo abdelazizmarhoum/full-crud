@@ -1,4 +1,5 @@
 import type { CrudError, CrudErrorBody } from './errors.js';
+import type { ResourceSchemas } from './validation.js';
 
 export type CrudOperation = 'list' | 'get' | 'create' | 'update' | 'patch' | 'delete';
 
@@ -10,6 +11,9 @@ export const ALL_OPERATIONS: readonly CrudOperation[] = [
   'patch',
   'delete',
 ] as const;
+
+export type QueryMode = 'strict' | 'strip';
+export type PaginationMode = 'offset' | 'cursor' | 'both';
 
 export type FilterOperator =
   | 'eq'
@@ -92,16 +96,18 @@ export interface CrudAdapter<
 }
 
 export interface PaginationOptions {
+  mode?: PaginationMode;
   defaultLimit?: number;
   maxLimit?: number;
 }
 
 export interface ResolvedPaginationOptions {
+  mode: PaginationMode;
   defaultLimit: number;
   maxLimit: number;
 }
 
-export interface PaginationMeta {
+export interface OffsetPaginationMeta {
   page: number;
   limit: number;
   totalItems: number;
@@ -109,6 +115,14 @@ export interface PaginationMeta {
   hasNext: boolean;
   hasPrev: boolean;
 }
+
+export interface CursorPaginationMeta {
+  limit: number;
+  nextCursor: string | null;
+  hasNext: boolean;
+}
+
+export type PaginationMeta = OffsetPaginationMeta | CursorPaginationMeta;
 
 export interface CrudContext<TUser = unknown> {
   operation: CrudOperation;
@@ -181,7 +195,14 @@ export interface ResourceConfig<
   operations?: CrudOperation[];
   pagination?: PaginationOptions;
   defaultSort?: SortField[];
+  filterableFields?: string[];
+  sortableFields?: string[];
+  selectableFields?: string[];
+  searchableFields?: string[];
+  includableRelations?: string[];
   hiddenFields?: string[];
+  queryMode?: QueryMode;
+  schemas?: ResourceSchemas<T>;
   hooks?: ResourceHooks<T, ID, TUser>;
   isProduction?: boolean;
 }
@@ -197,7 +218,14 @@ export interface ResolvedResourceConfig<
   operations: CrudOperation[];
   pagination: ResolvedPaginationOptions;
   defaultSort: SortField[];
+  filterableFields?: string[];
+  sortableFields?: string[];
+  selectableFields?: string[];
+  searchableFields?: string[];
+  includableRelations?: string[];
   hiddenFields: string[];
+  queryMode: QueryMode;
+  schemas: ResourceSchemas<T>;
   hooks: ResourceHooks<T, ID, TUser>;
   isProduction?: boolean;
 }

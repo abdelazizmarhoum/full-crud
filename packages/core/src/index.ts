@@ -17,6 +17,8 @@ export {
 export {
   ALL_OPERATIONS,
   type CrudOperation,
+  type QueryMode,
+  type PaginationMode,
   type FilterOperator,
   type FilterCondition,
   type FilterAST,
@@ -27,6 +29,8 @@ export {
   type CrudAdapter,
   type PaginationOptions,
   type ResolvedPaginationOptions,
+  type OffsetPaginationMeta,
+  type CursorPaginationMeta,
   type PaginationMeta,
   type CrudContext,
   type PartialCrudContext,
@@ -39,6 +43,30 @@ export {
   type ResolvedResourceConfig,
   type HttpAdapter,
 } from './types.js';
+
+export {
+  VALID_FILTER_OPERATORS,
+  isDangerousKey,
+  compileQuery,
+  parseSelectParam,
+  parseIncludeParam,
+} from './query-parser.js';
+
+export {
+  encodeCursor,
+  decodeCursor,
+  type CursorPayload,
+} from './pagination.js';
+
+export {
+  validateWithSchema,
+  type StandardSchemaV1,
+  type StandardSchemaIssue,
+  type StandardSchemaResult,
+  type StandardSchemaPathSegment,
+  type FormattedValidationIssue,
+  type ResourceSchemas,
+} from './validation.js';
 
 export {
   MemoryAdapter,

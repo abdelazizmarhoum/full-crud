@@ -4,66 +4,29 @@ import {
   NotFoundError,
   formatErrorResponse,
 } from './errors.js';
+import { compileQuery, parseIncludeParam, parseSelectParam } from './query-parser.js';
 import {
   ALL_OPERATIONS,
-  type CompiledQuery,
   type CrudContext,
   type CrudOperation,
   type CrudResponse,
-  type FilterCondition,
+  type CursorPaginationMeta,
+  type OffsetPaginationMeta,
   type PaginationMeta,
   type PaginationOptions,
   type PartialCrudContext,
+  type QueryMode,
   type ResolvedResourceConfig,
   type ResourceConfig,
   type ResourceHooks,
-  type SortField,
 } from './types.js';
+import { validateWithSchema, type ResourceSchemas } from './validation.js';
 
 const DEFAULT_PAGINATION = {
+  mode: 'offset',
   defaultLimit: 20,
   maxLimit: 100,
 } as const;
-
-const RESERVED_QUERY_KEYS = new Set(['page', 'limit', 'sort', 'fields', 'include', 'cursor', 'search']);
-
-function parsePositiveInt(value: unknown, fallback: number): number {
-  if (value === undefined || value === null || value === '') return fallback;
-  const parsed = Number.parseInt(String(value), 10);
-  if (!Number.isFinite(parsed) || parsed < 1) return fallback;
-  return parsed;
-}
-
-function parseSortParam(sortParam: unknown, defaultSort: SortField[]): SortField[] {
-  if (typeof sortParam !== 'string' || sortParam.trim() === '') {
-    return [...defaultSort];
-  }
-  const fields = sortParam
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part): SortField => {
-      if (part.startsWith('-')) {
-        return { field: part.slice(1), dir: 'desc' };
-      }
-      if (part.startsWith('+')) {
-        return { field: part.slice(1), dir: 'asc' };
-      }
-      return { field: part, dir: 'asc' };
-    })
-    .filter((s) => s.field.length > 0);
-
-  return fields.length > 0 ? fields : [...defaultSort];
-}
-
-function parseCsvParam(param: unknown): string[] | undefined {
-  if (typeof param !== 'string' || param.trim() === '') return undefined;
-  const list = param
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return list.length > 0 ? list : undefined;
-}
 
 function stripHiddenFields<T extends Record<string, unknown>>(
   record: T,
@@ -75,38 +38,6 @@ function stripHiddenFields<T extends Record<string, unknown>>(
     delete result[field];
   }
   return result as T;
-}
-
-function buildBasicQuery(
-  rawQuery: Record<string, unknown>,
-  config: ResolvedResourceConfig<any, any, any>,
-): CompiledQuery {
-  const page = parsePositiveInt(rawQuery.page, 1);
-  const requestedLimit = parsePositiveInt(rawQuery.limit, config.pagination.defaultLimit);
-  const limit = Math.min(requestedLimit, config.pagination.maxLimit);
-  const skip = (page - 1) * limit;
-
-  const conditions: FilterCondition[] = [];
-  for (const [key, value] of Object.entries(rawQuery)) {
-    if (RESERVED_QUERY_KEYS.has(key)) continue;
-    if (value === undefined) continue;
-    // Basic eq filter in Phase 1; Phase 2 replaces this with the full Query AST & allowlist engine.
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-      conditions.push({ field: key, op: 'eq', value });
-    }
-  }
-
-  const sort = parseSortParam(rawQuery.sort, config.defaultSort);
-  const select = parseCsvParam(rawQuery.fields);
-  const include = parseCsvParam(rawQuery.include);
-
-  return {
-    filter: { conditions },
-    sort,
-    ...(select ? { select } : {}),
-    ...(include ? { include } : {}),
-    pagination: { page, limit, skip },
-  };
 }
 
 export class Resource<
@@ -123,11 +54,21 @@ export class Resource<
       idField: config.idField ?? 'id',
       operations: config.operations ? [...config.operations] : [...ALL_OPERATIONS],
       pagination: {
+        mode: config.pagination?.mode ?? DEFAULT_PAGINATION.mode,
         defaultLimit: config.pagination?.defaultLimit ?? DEFAULT_PAGINATION.defaultLimit,
         maxLimit: config.pagination?.maxLimit ?? DEFAULT_PAGINATION.maxLimit,
       },
-      defaultSort: config.defaultSort ? [...config.defaultSort] : [{ field: 'createdAt', dir: 'desc' }],
+      defaultSort: config.defaultSort
+        ? [...config.defaultSort]
+        : [{ field: 'createdAt', dir: 'desc' }],
+      filterableFields: config.filterableFields ? [...config.filterableFields] : undefined,
+      sortableFields: config.sortableFields ? [...config.sortableFields] : undefined,
+      selectableFields: config.selectableFields ? [...config.selectableFields] : undefined,
+      searchableFields: config.searchableFields ? [...config.searchableFields] : undefined,
+      includableRelations: config.includableRelations ? [...config.includableRelations] : undefined,
       hiddenFields: config.hiddenFields ? [...config.hiddenFields] : [],
+      queryMode: config.queryMode ?? 'strict',
+      schemas: { ...config.schemas },
       hooks: { ...config.hooks },
       isProduction: config.isProduction,
     };
@@ -141,14 +82,50 @@ export class Resource<
 
   public pagination(opts: PaginationOptions): this {
     this.config.pagination = {
+      mode: opts.mode ?? this.config.pagination.mode,
       defaultLimit: opts.defaultLimit ?? this.config.pagination.defaultLimit,
       maxLimit: opts.maxLimit ?? this.config.pagination.maxLimit,
     };
     return this;
   }
 
+  public filterableFields(fields: string[]): this {
+    this.config.filterableFields = [...fields];
+    return this;
+  }
+
+  public sortableFields(fields: string[]): this {
+    this.config.sortableFields = [...fields];
+    return this;
+  }
+
+  public selectableFields(fields: string[]): this {
+    this.config.selectableFields = [...fields];
+    return this;
+  }
+
+  public searchableFields(fields: string[]): this {
+    this.config.searchableFields = [...fields];
+    return this;
+  }
+
+  public includableRelations(relations: string[]): this {
+    this.config.includableRelations = [...relations];
+    return this;
+  }
+
   public hiddenFields(fields: string[]): this {
     this.config.hiddenFields = [...fields];
+    return this;
+  }
+
+  public queryMode(mode: QueryMode): this {
+    this.config.queryMode = mode;
+    return this;
+  }
+
+  public schemas(schemas: ResourceSchemas<T>): this {
+    this.config.schemas = { ...this.config.schemas, ...schemas };
     return this;
   }
 
@@ -260,7 +237,16 @@ export class Resource<
   }
 
   private async handleList(ctx: CrudContext<TUser>): Promise<CrudResponse<T[]>> {
-    let query = buildBasicQuery(ctx.query ?? {}, this.config);
+    let rawQuery = ctx.query ?? {};
+    if (this.config.schemas.query) {
+      rawQuery = await validateWithSchema(
+        this.config.schemas.query,
+        rawQuery,
+        'Query validation failed',
+      );
+    }
+
+    let query = compileQuery(rawQuery, this.config);
 
     if (this.config.hooks.beforeList) {
       const modified = await this.config.hooks.beforeList(query, ctx);
@@ -270,20 +256,35 @@ export class Resource<
     }
 
     const result = await this.config.adapter.findMany(query);
-    const totalItems =
-      result.total !== undefined
-        ? result.total
-        : await this.config.adapter.count(query.filter);
+    const useCursorMeta =
+      this.config.pagination.mode === 'cursor' || Boolean(query.pagination.cursor);
 
-    const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / query.pagination.limit);
-    const pagination: PaginationMeta = {
-      page: query.pagination.page,
-      limit: query.pagination.limit,
-      totalItems,
-      totalPages,
-      hasNext: query.pagination.page < totalPages,
-      hasPrev: query.pagination.page > 1,
-    };
+    let pagination: PaginationMeta;
+    if (useCursorMeta) {
+      const nextCursor = result.nextCursor ?? null;
+      const cursorMeta: CursorPaginationMeta = {
+        limit: query.pagination.limit,
+        nextCursor,
+        hasNext: nextCursor !== null,
+      };
+      pagination = cursorMeta;
+    } else {
+      const totalItems =
+        result.total !== undefined
+          ? result.total
+          : await this.config.adapter.count(query.filter);
+
+      const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / query.pagination.limit);
+      const offsetMeta: OffsetPaginationMeta = {
+        page: query.pagination.page,
+        limit: query.pagination.limit,
+        totalItems,
+        totalPages,
+        hasNext: query.pagination.page < totalPages,
+        hasPrev: query.pagination.page > 1,
+      };
+      pagination = offsetMeta;
+    }
 
     const items = result.items.map((item) => stripHiddenFields(item, this.config.hiddenFields));
 
@@ -312,8 +313,8 @@ export class Resource<
       }
     }
 
-    const select = parseCsvParam(ctx.query?.fields);
-    const include = parseCsvParam(ctx.query?.include);
+    const select = parseSelectParam(ctx.query?.fields, this.config);
+    const include = parseIncludeParam(ctx.query?.include, this.config);
     const record = await this.config.adapter.findById(id, {
       ...(select ? { select } : {}),
       ...(include ? { include } : {}),
@@ -340,6 +341,10 @@ export class Resource<
 
   private async handleCreate(ctx: CrudContext<TUser>): Promise<CrudResponse<T>> {
     let data = this.extractBody(ctx);
+
+    if (this.config.schemas.create) {
+      data = await validateWithSchema(this.config.schemas.create, data, 'Validation Error');
+    }
 
     if (this.config.hooks.beforeCreate) {
       const modified = await this.config.hooks.beforeCreate(data, ctx);
@@ -368,6 +373,12 @@ export class Resource<
   private async handleUpdate(ctx: CrudContext<TUser>): Promise<CrudResponse<T>> {
     const id = this.extractId(ctx);
     let data = this.extractBody(ctx);
+
+    const schema =
+      ctx.operation === 'patch' ? this.config.schemas.patch : this.config.schemas.update;
+    if (schema) {
+      data = await validateWithSchema(schema, data, 'Validation Error');
+    }
 
     if (this.config.hooks.beforeUpdate) {
       const modified = await this.config.hooks.beforeUpdate(id, data, ctx);
