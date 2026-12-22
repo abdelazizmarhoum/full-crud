@@ -1,6 +1,6 @@
 {
   "name": "full-crud",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "TypeScript-first, framework-agnostic, database-agnostic CRUD engine for Node.js and Edge runtimes.",
   "license": "MIT",
   "author": "MARHOUM Abdelaziz",

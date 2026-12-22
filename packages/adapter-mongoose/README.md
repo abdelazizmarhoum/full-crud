@@ -1,12 +1,13 @@
 # @full-crud/adapter-mongoose
 
-Mongoose ODM database adapter for full-crud.
+Mongoose ODM database adapter for full-crud (MongoDB).
 
 ## Installation
 
-\ash
-npm install @full-crud/adapter-mongoose
-\\n
+```bash
+npm install @full-crud/adapter-mongoose @full-crud/core mongoose
+```
+
 ## Documentation
 
 See the [full-crud v2 documentation](https://github.com/abdelazizmarhoum/full-crud#readme) for full usage guides, examples, and API reference.
