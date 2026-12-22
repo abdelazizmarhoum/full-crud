@@ -1,5 +1,6 @@
 import {
   BadRequestError,
+  ForbiddenError,
   MethodNotAllowedError,
   NotFoundError,
   formatErrorResponse,
@@ -7,10 +8,12 @@ import {
 import { compileQuery, parseIncludeParam, parseSelectParam } from './query-parser.js';
 import {
   ALL_OPERATIONS,
+  type BulkOptions,
   type CrudContext,
   type CrudOperation,
   type CrudResponse,
   type CursorPaginationMeta,
+  type FilterCondition,
   type OffsetPaginationMeta,
   type PaginationMeta,
   type PaginationOptions,
@@ -19,6 +22,8 @@ import {
   type ResolvedResourceConfig,
   type ResourceConfig,
   type ResourceHooks,
+  type ResourcePolicies,
+  type SoftDeleteOptions,
 } from './types.js';
 import { validateWithSchema, type ResourceSchemas } from './validation.js';
 
@@ -26,6 +31,15 @@ const DEFAULT_PAGINATION = {
   mode: 'offset',
   defaultLimit: 20,
   maxLimit: 100,
+} as const;
+
+const DEFAULT_SOFT_DELETE = {
+  enabled: false,
+  field: 'deletedAt',
+} as const;
+
+const DEFAULT_BULK = {
+  maxBulkSize: 100,
 } as const;
 
 function stripHiddenFields<T extends Record<string, unknown>>(
@@ -38,6 +52,28 @@ function stripHiddenFields<T extends Record<string, unknown>>(
     delete result[field];
   }
   return result as T;
+}
+
+function matchesScope(
+  record: Record<string, unknown>,
+  scope: Record<string, unknown> | undefined,
+): boolean {
+  if (!scope) return true;
+  for (const [key, expected] of Object.entries(scope)) {
+    if (record[key] !== expected) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function scopeToConditions(scope: Record<string, unknown> | undefined): FilterCondition[] {
+  if (!scope) return [];
+  return Object.entries(scope).map(([field, value]) => ({
+    field,
+    op: 'eq',
+    value,
+  }));
 }
 
 export class Resource<
@@ -58,6 +94,13 @@ export class Resource<
         defaultLimit: config.pagination?.defaultLimit ?? DEFAULT_PAGINATION.defaultLimit,
         maxLimit: config.pagination?.maxLimit ?? DEFAULT_PAGINATION.maxLimit,
       },
+      softDelete: {
+        enabled: config.softDelete?.enabled ?? DEFAULT_SOFT_DELETE.enabled,
+        field: config.softDelete?.field ?? DEFAULT_SOFT_DELETE.field,
+      },
+      bulk: {
+        maxBulkSize: config.bulk?.maxBulkSize ?? DEFAULT_BULK.maxBulkSize,
+      },
       defaultSort: config.defaultSort
         ? [...config.defaultSort]
         : [{ field: 'createdAt', dir: 'desc' }],
@@ -69,6 +112,7 @@ export class Resource<
       hiddenFields: config.hiddenFields ? [...config.hiddenFields] : [],
       queryMode: config.queryMode ?? 'strict',
       schemas: { ...config.schemas },
+      policies: { ...config.policies },
       hooks: { ...config.hooks },
       isProduction: config.isProduction,
     };
@@ -85,6 +129,21 @@ export class Resource<
       mode: opts.mode ?? this.config.pagination.mode,
       defaultLimit: opts.defaultLimit ?? this.config.pagination.defaultLimit,
       maxLimit: opts.maxLimit ?? this.config.pagination.maxLimit,
+    };
+    return this;
+  }
+
+  public softDelete(opts: SoftDeleteOptions): this {
+    this.config.softDelete = {
+      enabled: opts.enabled,
+      field: opts.field ?? this.config.softDelete.field,
+    };
+    return this;
+  }
+
+  public bulk(opts: BulkOptions): this {
+    this.config.bulk = {
+      maxBulkSize: opts.maxBulkSize ?? this.config.bulk.maxBulkSize,
     };
     return this;
   }
@@ -129,6 +188,11 @@ export class Resource<
     return this;
   }
 
+  public policies(policies: ResourcePolicies<TUser>): this {
+    this.config.policies = { ...this.config.policies, ...policies };
+    return this;
+  }
+
   public hooks(hooks: Partial<ResourceHooks<T, ID, TUser>>): this {
     this.config.hooks = { ...this.config.hooks, ...hooks };
     return this;
@@ -151,6 +215,16 @@ export class Resource<
 
   public afterUpdate(fn: NonNullable<ResourceHooks<T, ID, TUser>['afterUpdate']>): this {
     this.config.hooks.afterUpdate = fn;
+    return this;
+  }
+
+  public beforePatch(fn: NonNullable<ResourceHooks<T, ID, TUser>['beforePatch']>): this {
+    this.config.hooks.beforePatch = fn;
+    return this;
+  }
+
+  public afterPatch(fn: NonNullable<ResourceHooks<T, ID, TUser>['afterPatch']>): this {
+    this.config.hooks.afterPatch = fn;
     return this;
   }
 
@@ -177,6 +251,8 @@ export class Resource<
         );
       }
 
+      await this.runAuthorization(ctx);
+
       switch (ctx.operation) {
         case 'list':
           return await this.handleList(ctx);
@@ -189,6 +265,12 @@ export class Resource<
           return await this.handleUpdate(ctx);
         case 'delete':
           return await this.handleDelete(ctx);
+        case 'restore':
+          return await this.handleRestore(ctx);
+        case 'bulkCreate':
+          return await this.handleBulkCreate(ctx);
+        case 'bulkDelete':
+          return await this.handleBulkDelete(ctx);
       }
     } catch (err) {
       const mapped = this.config.adapter.mapError?.(err) ?? err;
@@ -221,6 +303,42 @@ export class Resource<
     return this.execute({ ...ctx, operation: 'delete' }) as Promise<CrudResponse<null>>;
   }
 
+  public restore(ctx: PartialCrudContext<TUser>): Promise<CrudResponse<T>> {
+    return this.execute({ ...ctx, operation: 'restore' }) as Promise<CrudResponse<T>>;
+  }
+
+  public bulkCreate(ctx: PartialCrudContext<TUser>): Promise<CrudResponse<T[]>> {
+    return this.execute({ ...ctx, operation: 'bulkCreate' }) as Promise<CrudResponse<T[]>>;
+  }
+
+  public bulkDelete(
+    ctx: PartialCrudContext<TUser>,
+  ): Promise<CrudResponse<{ deletedCount: number }>> {
+    return this.execute({ ...ctx, operation: 'bulkDelete' }) as Promise<
+      CrudResponse<{ deletedCount: number }>
+    >;
+  }
+
+  private async runAuthorization(ctx: CrudContext<TUser>): Promise<void> {
+    if (!this.config.policies.authorize) return;
+    const allowed = await this.config.policies.authorize(ctx.operation, ctx);
+    if (allowed === false) {
+      throw new ForbiddenError(`Not authorized to perform '${ctx.operation}' on '${this.config.name}'`);
+    }
+  }
+
+  private async resolveScope(ctx: CrudContext<TUser>): Promise<Record<string, unknown> | undefined> {
+    if (!this.config.policies.scope) return undefined;
+    const scope = await this.config.policies.scope(ctx.operation, ctx);
+    return scope ?? undefined;
+  }
+
+  private isSoftDeleted(record: Record<string, unknown>): boolean {
+    if (!this.config.softDelete.enabled) return false;
+    const val = record[this.config.softDelete.field];
+    return val !== null && val !== undefined;
+  }
+
   private extractId(ctx: CrudContext<TUser>): ID {
     const id = ctx.params?.id;
     if (id === undefined || id === '') {
@@ -247,6 +365,23 @@ export class Resource<
     }
 
     let query = compileQuery(rawQuery, this.config);
+
+    // Inject row-level scope
+    const scope = await this.resolveScope(ctx);
+    if (scope) {
+      query.filter.conditions.push(...scopeToConditions(scope));
+    }
+
+    // Exclude soft-deleted records by default
+    const includeDeleted =
+      rawQuery.includeDeleted === true || rawQuery.includeDeleted === 'true';
+    if (this.config.softDelete.enabled && !includeDeleted) {
+      query.filter.conditions.push({
+        field: this.config.softDelete.field,
+        op: 'isNull',
+        value: true,
+      });
+    }
 
     if (this.config.hooks.beforeList) {
       const modified = await this.config.hooks.beforeList(query, ctx);
@@ -305,6 +440,7 @@ export class Resource<
 
   private async handleGet(ctx: CrudContext<TUser>): Promise<CrudResponse<T>> {
     let id = this.extractId(ctx);
+    const scope = await this.resolveScope(ctx);
 
     if (this.config.hooks.beforeGet) {
       const modified = await this.config.hooks.beforeGet(id, ctx);
@@ -315,16 +451,31 @@ export class Resource<
 
     const select = parseSelectParam(ctx.query?.fields, this.config);
     const include = parseIncludeParam(ctx.query?.include, this.config);
+
+    // Fetch full record when scope or softDelete check is needed
+    const needsFullRecord = Boolean(scope) || this.config.softDelete.enabled;
     const record = await this.config.adapter.findById(id, {
-      ...(select ? { select } : {}),
+      ...(!needsFullRecord && select ? { select } : {}),
       ...(include ? { include } : {}),
     });
 
-    if (!record) {
+    const includeDeleted =
+      ctx.query?.includeDeleted === true || ctx.query?.includeDeleted === 'true';
+
+    if (!record || !matchesScope(record, scope) || (!includeDeleted && this.isSoftDeleted(record))) {
       throw new NotFoundError();
     }
 
-    const sanitized = stripHiddenFields(record, this.config.hiddenFields);
+    let output = record;
+    if (needsFullRecord && select && select.length > 0) {
+      const picked: Record<string, unknown> = {};
+      for (const field of select) {
+        if (field in record) picked[field] = record[field];
+      }
+      output = picked as T;
+    }
+
+    const sanitized = stripHiddenFields(output, this.config.hiddenFields);
 
     if (this.config.hooks.afterGet) {
       await this.config.hooks.afterGet(sanitized, ctx);
@@ -341,9 +492,14 @@ export class Resource<
 
   private async handleCreate(ctx: CrudContext<TUser>): Promise<CrudResponse<T>> {
     let data = this.extractBody(ctx);
+    const scope = await this.resolveScope(ctx);
 
     if (this.config.schemas.create) {
       data = await validateWithSchema(this.config.schemas.create, data, 'Validation Error');
+    }
+
+    if (scope) {
+      data = { ...data, ...(scope as Partial<T>) };
     }
 
     if (this.config.hooks.beforeCreate) {
@@ -373,15 +529,31 @@ export class Resource<
   private async handleUpdate(ctx: CrudContext<TUser>): Promise<CrudResponse<T>> {
     const id = this.extractId(ctx);
     let data = this.extractBody(ctx);
+    const scope = await this.resolveScope(ctx);
 
-    const schema =
-      ctx.operation === 'patch' ? this.config.schemas.patch : this.config.schemas.update;
+    if (scope || this.config.softDelete.enabled) {
+      const existing = await this.config.adapter.findById(id);
+      if (!existing || !matchesScope(existing, scope) || this.isSoftDeleted(existing)) {
+        throw new NotFoundError();
+      }
+    }
+
+    const isPatch = ctx.operation === 'patch';
+    const schema = isPatch ? this.config.schemas.patch : this.config.schemas.update;
     if (schema) {
       data = await validateWithSchema(schema, data, 'Validation Error');
     }
 
-    if (this.config.hooks.beforeUpdate) {
-      const modified = await this.config.hooks.beforeUpdate(id, data, ctx);
+    // Prevent scope fields from being overwritten to another tenant
+    if (scope) {
+      data = { ...data, ...(scope as Partial<T>) };
+    }
+
+    const beforeHook = isPatch
+      ? (this.config.hooks.beforePatch ?? this.config.hooks.beforeUpdate)
+      : this.config.hooks.beforeUpdate;
+    if (beforeHook) {
+      const modified = await beforeHook(id, data, ctx);
       if (modified !== undefined) {
         data = modified;
       }
@@ -394,8 +566,11 @@ export class Resource<
 
     const sanitized = stripHiddenFields(updated, this.config.hiddenFields);
 
-    if (this.config.hooks.afterUpdate) {
-      await this.config.hooks.afterUpdate(sanitized, ctx);
+    const afterHook = isPatch
+      ? (this.config.hooks.afterPatch ?? this.config.hooks.afterUpdate)
+      : this.config.hooks.afterUpdate;
+    if (afterHook) {
+      await afterHook(sanitized, ctx);
     }
 
     return {
@@ -410,12 +585,29 @@ export class Resource<
 
   private async handleDelete(ctx: CrudContext<TUser>): Promise<CrudResponse<null>> {
     const id = this.extractId(ctx);
+    const scope = await this.resolveScope(ctx);
+
+    if (scope || this.config.softDelete.enabled) {
+      const existing = await this.config.adapter.findById(id);
+      if (!existing || !matchesScope(existing, scope) || this.isSoftDeleted(existing)) {
+        throw new NotFoundError();
+      }
+    }
 
     if (this.config.hooks.beforeDelete) {
       await this.config.hooks.beforeDelete(id, ctx);
     }
 
-    const deleted = await this.config.adapter.delete(id);
+    let deleted: T | null;
+    if (this.config.softDelete.enabled) {
+      const field = this.config.softDelete.field;
+      deleted = this.config.adapter.softDelete
+        ? await this.config.adapter.softDelete(id, field)
+        : await this.config.adapter.update(id, { [field]: new Date().toISOString() } as Partial<T>);
+    } else {
+      deleted = await this.config.adapter.delete(id);
+    }
+
     if (!deleted) {
       throw new NotFoundError();
     }
@@ -433,6 +625,191 @@ export class Resource<
         success: true,
         message: 'Resource deleted successfully',
         data: null,
+      },
+    };
+  }
+
+  private async handleRestore(ctx: CrudContext<TUser>): Promise<CrudResponse<T>> {
+    if (!this.config.softDelete.enabled) {
+      throw new BadRequestError('Soft delete is not enabled on this resource');
+    }
+
+    const id = this.extractId(ctx);
+    const scope = await this.resolveScope(ctx);
+
+    const existing = await this.config.adapter.findById(id);
+    if (!existing || !matchesScope(existing, scope)) {
+      throw new NotFoundError();
+    }
+
+    const field = this.config.softDelete.field;
+    const restored = this.config.adapter.restore
+      ? await this.config.adapter.restore(id, field)
+      : await this.config.adapter.update(id, { [field]: null } as Partial<T>);
+
+    if (!restored) {
+      throw new NotFoundError();
+    }
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        message: 'Resource restored successfully',
+        data: stripHiddenFields(restored, this.config.hiddenFields),
+      },
+    };
+  }
+
+  private async handleBulkCreate(ctx: CrudContext<TUser>): Promise<CrudResponse<T[]>> {
+    const rawItems = Array.isArray(ctx.body)
+      ? ctx.body
+      : ctx.body && typeof ctx.body === 'object' && 'items' in ctx.body && Array.isArray((ctx.body as { items: unknown }).items)
+        ? (ctx.body as { items: unknown[] }).items
+        : null;
+
+    if (!rawItems) {
+      throw new BadRequestError('Bulk create expects an array of items or { items: [...] }');
+    }
+
+    if (rawItems.length === 0) {
+      return { status: 201, body: { success: true, count: 0, data: [] } };
+    }
+
+    if (rawItems.length > this.config.bulk.maxBulkSize) {
+      throw new BadRequestError(
+        `Bulk create exceeds maximum batch size of ${this.config.bulk.maxBulkSize}`,
+      );
+    }
+
+    const scope = await this.resolveScope(ctx);
+    const prepared: Partial<T>[] = [];
+
+    for (const rawItem of rawItems) {
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+        throw new BadRequestError('Each item in bulk create must be a JSON object');
+      }
+      let item = { ...(rawItem as Partial<T>) };
+
+      if (this.config.schemas.create) {
+        item = await validateWithSchema(this.config.schemas.create, item, 'Validation Error');
+      }
+
+      if (scope) {
+        item = { ...item, ...(scope as Partial<T>) };
+      }
+
+      if (this.config.hooks.beforeCreate) {
+        const modified = await this.config.hooks.beforeCreate(item, ctx);
+        if (modified !== undefined) {
+          item = modified;
+        }
+      }
+
+      prepared.push(item);
+    }
+
+    let created: T[];
+    if (this.config.adapter.createMany) {
+      created = await this.config.adapter.createMany(prepared);
+    } else {
+      created = [];
+      for (const item of prepared) {
+        created.push(await this.config.adapter.create(item));
+      }
+    }
+
+    const sanitized = created.map((rec) => stripHiddenFields(rec, this.config.hiddenFields));
+
+    if (this.config.hooks.afterCreate) {
+      for (const rec of sanitized) {
+        await this.config.hooks.afterCreate(rec, ctx);
+      }
+    }
+
+    return {
+      status: 201,
+      body: {
+        success: true,
+        count: sanitized.length,
+        message: 'Resources created successfully',
+        data: sanitized,
+      },
+    };
+  }
+
+  private async handleBulkDelete(
+    ctx: CrudContext<TUser>,
+  ): Promise<CrudResponse<{ deletedCount: number }>> {
+    const body = ctx.body as { ids?: unknown } | null | undefined;
+    const ids = Array.isArray(body?.ids) ? body.ids : null;
+
+    if (!ids) {
+      throw new BadRequestError('Bulk delete expects { ids: [...] }');
+    }
+
+    if (ids.length === 0) {
+      return { status: 200, body: { success: true, data: { deletedCount: 0 } } };
+    }
+
+    if (ids.length > this.config.bulk.maxBulkSize) {
+      throw new BadRequestError(
+        `Bulk delete exceeds maximum batch size of ${this.config.bulk.maxBulkSize}`,
+      );
+    }
+
+    const scope = await this.resolveScope(ctx);
+
+    if (this.config.softDelete.enabled) {
+      let deletedCount = 0;
+      const field = this.config.softDelete.field;
+      for (const rawId of ids) {
+        const id = rawId as ID;
+        const existing = await this.config.adapter.findById(id);
+        if (!existing || !matchesScope(existing, scope) || this.isSoftDeleted(existing)) {
+          continue;
+        }
+        const res = this.config.adapter.softDelete
+          ? await this.config.adapter.softDelete(id, field)
+          : await this.config.adapter.update(id, { [field]: new Date().toISOString() } as Partial<T>);
+        if (res) deletedCount++;
+      }
+      return {
+        status: 200,
+        body: {
+          success: true,
+          message: 'Resources deleted successfully',
+          data: { deletedCount },
+        },
+      };
+    }
+
+    const conditions: FilterCondition[] = [
+      { field: this.config.idField, op: 'in', value: ids },
+      ...scopeToConditions(scope),
+    ];
+
+    let deletedCount = 0;
+    if (this.config.adapter.deleteMany) {
+      deletedCount = await this.config.adapter.deleteMany({ conditions });
+    } else {
+      for (const rawId of ids) {
+        const id = rawId as ID;
+        if (scope) {
+          const existing = await this.config.adapter.findById(id);
+          if (!existing || !matchesScope(existing, scope)) continue;
+        }
+        const removed = await this.config.adapter.delete(id);
+        if (removed) deletedCount++;
+      }
+    }
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        message: 'Resources deleted successfully',
+        data: { deletedCount },
       },
     };
   }

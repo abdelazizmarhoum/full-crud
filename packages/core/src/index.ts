@@ -16,6 +16,7 @@ export {
 
 export {
   ALL_OPERATIONS,
+  EXTENDED_OPERATIONS,
   type CrudOperation,
   type QueryMode,
   type PaginationMode,
@@ -29,6 +30,10 @@ export {
   type CrudAdapter,
   type PaginationOptions,
   type ResolvedPaginationOptions,
+  type SoftDeleteOptions,
+  type ResolvedSoftDeleteOptions,
+  type BulkOptions,
+  type ResolvedBulkOptions,
   type OffsetPaginationMeta,
   type CursorPaginationMeta,
   type PaginationMeta,
@@ -38,6 +43,7 @@ export {
   type CrudFailureBody,
   type CrudResponse,
   type MaybePromise,
+  type ResourcePolicies,
   type ResourceHooks,
   type ResourceConfig,
   type ResolvedResourceConfig,

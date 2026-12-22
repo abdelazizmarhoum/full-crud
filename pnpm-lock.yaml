@@ -116,6 +116,12 @@ importers:
         specifier: ^4.7.0
         version: 4.13.28
 
+  packages/openapi:
+    dependencies:
+      '@full-crud/core':
+        specifier: workspace:*
+        version: link:../core
+
 packages:
 
   '@ampproject/remapping@2.3.0':

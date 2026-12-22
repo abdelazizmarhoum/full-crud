@@ -284,6 +284,14 @@ export class MemoryAdapter<
     this.store = this.store.filter((item) => !matchesFilter(item, filter));
     return before - this.store.length;
   }
+
+  public async softDelete(id: ID, field: string): Promise<T | null> {
+    return this.update(id, { [field]: new Date().toISOString() } as Partial<T>);
+  }
+
+  public async restore(id: ID, field: string): Promise<T | null> {
+    return this.update(id, { [field]: null } as Partial<T>);
+  }
 }
 
 export function memoryAdapter<

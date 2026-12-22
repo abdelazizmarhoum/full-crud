@@ -26,8 +26,11 @@ const ROUTE_DEFINITIONS: ReadonlyArray<{
   url: string;
 }> = [
   { operation: 'list', method: 'GET', url: '/' },
-  { operation: 'get', method: 'GET', url: '/:id' },
+  { operation: 'bulkCreate', method: 'POST', url: '/bulk' },
+  { operation: 'bulkDelete', method: 'DELETE', url: '/bulk' },
   { operation: 'create', method: 'POST', url: '/' },
+  { operation: 'restore', method: 'POST', url: '/:id/restore' },
+  { operation: 'get', method: 'GET', url: '/:id' },
   { operation: 'update', method: 'PUT', url: '/:id' },
   { operation: 'patch', method: 'PATCH', url: '/:id' },
   { operation: 'delete', method: 'DELETE', url: '/:id' },

@@ -16,6 +16,7 @@ const RESERVED_QUERY_KEYS = new Set([
   'include',
   'cursor',
   'search',
+  'includeDeleted',
 ]);
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);

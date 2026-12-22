@@ -1,7 +1,16 @@
 import type { CrudError, CrudErrorBody } from './errors.js';
 import type { ResourceSchemas } from './validation.js';
 
-export type CrudOperation = 'list' | 'get' | 'create' | 'update' | 'patch' | 'delete';
+export type CrudOperation =
+  | 'list'
+  | 'get'
+  | 'create'
+  | 'update'
+  | 'patch'
+  | 'delete'
+  | 'restore'
+  | 'bulkCreate'
+  | 'bulkDelete';
 
 export const ALL_OPERATIONS: readonly CrudOperation[] = [
   'list',
@@ -10,6 +19,13 @@ export const ALL_OPERATIONS: readonly CrudOperation[] = [
   'update',
   'patch',
   'delete',
+] as const;
+
+export const EXTENDED_OPERATIONS: readonly CrudOperation[] = [
+  ...ALL_OPERATIONS,
+  'restore',
+  'bulkCreate',
+  'bulkDelete',
 ] as const;
 
 export type QueryMode = 'strict' | 'strip';
@@ -107,6 +123,24 @@ export interface ResolvedPaginationOptions {
   maxLimit: number;
 }
 
+export interface SoftDeleteOptions {
+  enabled: boolean;
+  field?: string;
+}
+
+export interface ResolvedSoftDeleteOptions {
+  enabled: boolean;
+  field: string;
+}
+
+export interface BulkOptions {
+  maxBulkSize?: number;
+}
+
+export interface ResolvedBulkOptions {
+  maxBulkSize: number;
+}
+
 export interface OffsetPaginationMeta {
   page: number;
   limit: number;
@@ -160,6 +194,24 @@ export interface CrudResponse<T = unknown> {
 
 export type MaybePromise<T> = T | Promise<T>;
 
+export interface ResourcePolicies<TUser = unknown> {
+  /**
+   * Return `false` or throw a CrudError (e.g. ForbiddenError / UnauthorizedError) to deny access.
+   */
+  authorize?: (
+    operation: CrudOperation,
+    ctx: CrudContext<TUser>,
+  ) => MaybePromise<boolean | void>;
+  /**
+   * Row-level tenant/owner scope injected into all reads, updates, deletes, and creates.
+   * Return a plain `{ field: value }` map (e.g. `{ orgId: ctx.user.orgId }`).
+   */
+  scope?: (
+    operation: CrudOperation,
+    ctx: CrudContext<TUser>,
+  ) => MaybePromise<Record<string, unknown> | undefined | void>;
+}
+
 export interface ResourceHooks<
   T extends Record<string, unknown> = Record<string, unknown>,
   ID = string,
@@ -180,6 +232,12 @@ export interface ResourceHooks<
     ctx: CrudContext<TUser>,
   ) => MaybePromise<Partial<T> | void>;
   afterUpdate?: (record: T, ctx: CrudContext<TUser>) => MaybePromise<void>;
+  beforePatch?: (
+    id: ID,
+    data: Partial<T>,
+    ctx: CrudContext<TUser>,
+  ) => MaybePromise<Partial<T> | void>;
+  afterPatch?: (record: T, ctx: CrudContext<TUser>) => MaybePromise<void>;
   beforeDelete?: (id: ID, ctx: CrudContext<TUser>) => MaybePromise<void>;
   afterDelete?: (record: T, ctx: CrudContext<TUser>) => MaybePromise<void>;
 }
@@ -194,6 +252,8 @@ export interface ResourceConfig<
   idField?: string;
   operations?: CrudOperation[];
   pagination?: PaginationOptions;
+  softDelete?: SoftDeleteOptions;
+  bulk?: BulkOptions;
   defaultSort?: SortField[];
   filterableFields?: string[];
   sortableFields?: string[];
@@ -203,6 +263,7 @@ export interface ResourceConfig<
   hiddenFields?: string[];
   queryMode?: QueryMode;
   schemas?: ResourceSchemas<T>;
+  policies?: ResourcePolicies<TUser>;
   hooks?: ResourceHooks<T, ID, TUser>;
   isProduction?: boolean;
 }
@@ -217,6 +278,8 @@ export interface ResolvedResourceConfig<
   idField: string;
   operations: CrudOperation[];
   pagination: ResolvedPaginationOptions;
+  softDelete: ResolvedSoftDeleteOptions;
+  bulk: ResolvedBulkOptions;
   defaultSort: SortField[];
   filterableFields?: string[];
   sortableFields?: string[];
@@ -226,6 +289,7 @@ export interface ResolvedResourceConfig<
   hiddenFields: string[];
   queryMode: QueryMode;
   schemas: ResourceSchemas<T>;
+  policies: ResourcePolicies<TUser>;
   hooks: ResourceHooks<T, ID, TUser>;
   isProduction?: boolean;
 }

@@ -28,8 +28,11 @@ const ROUTE_DEFINITIONS: ReadonlyArray<{
   path: string;
 }> = [
   { operation: 'list', method: 'get', path: '/' },
-  { operation: 'get', method: 'get', path: '/:id' },
+  { operation: 'bulkCreate', method: 'post', path: '/bulk' },
+  { operation: 'bulkDelete', method: 'delete', path: '/bulk' },
   { operation: 'create', method: 'post', path: '/' },
+  { operation: 'restore', method: 'post', path: '/:id/restore' },
+  { operation: 'get', method: 'get', path: '/:id' },
   { operation: 'update', method: 'put', path: '/:id' },
   { operation: 'patch', method: 'patch', path: '/:id' },
   { operation: 'delete', method: 'delete', path: '/:id' },

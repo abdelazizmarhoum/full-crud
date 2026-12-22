@@ -16,8 +16,11 @@ const ROUTE_DEFINITIONS: ReadonlyArray<{
   hasBody: boolean;
 }> = [
   { operation: 'list', method: 'GET', path: '/', hasBody: false },
-  { operation: 'get', method: 'GET', path: '/:id', hasBody: false },
+  { operation: 'bulkCreate', method: 'POST', path: '/bulk', hasBody: true },
+  { operation: 'bulkDelete', method: 'DELETE', path: '/bulk', hasBody: true },
   { operation: 'create', method: 'POST', path: '/', hasBody: true },
+  { operation: 'restore', method: 'POST', path: '/:id/restore', hasBody: false },
+  { operation: 'get', method: 'GET', path: '/:id', hasBody: false },
   { operation: 'update', method: 'PUT', path: '/:id', hasBody: true },
   { operation: 'patch', method: 'PATCH', path: '/:id', hasBody: true },
   { operation: 'delete', method: 'DELETE', path: '/:id', hasBody: false },
