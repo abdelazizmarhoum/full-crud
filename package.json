@@ -1,7 +1,7 @@
 {
   "name": "full-crud-monorepo",
   "private": true,
-  "version": "2.0.0-alpha.0",
+  "version": "2.0.0",
   "description": "TypeScript-first, framework-agnostic, database-agnostic CRUD engine for Node.js and modern JS runtimes.",
   "engines": {
     "node": ">=18.0.0"
@@ -12,9 +12,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage",
-    "bench": "node scripts/bench.mjs",
-    "test:v1": "node test.js"
+    "test:coverage": "vitest run --coverage"
   },
   "author": "MARHOUM Abdelaziz",
   "license": "MIT",

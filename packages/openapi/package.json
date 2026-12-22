@@ -1,6 +1,6 @@
 {
   "name": "@full-crud/openapi",
-  "version": "2.0.0-alpha.0",
+  "version": "2.0.0",
   "description": "OpenAPI 3.1 specification and interactive API docs generator for full-crud.",
   "license": "MIT",
   "author": "MARHOUM Abdelaziz",
@@ -25,7 +25,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
   "scripts": {
     "build": "tsup",
@@ -33,5 +34,25 @@
   },
   "dependencies": {
     "@full-crud/core": "workspace:*"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abdelazizmarhoum/full-crud.git",
+    "directory": "packages/openapi"
+  },
+  "homepage": "https://github.com/abdelazizmarhoum/full-crud#readme",
+  "bugs": {
+    "url": "https://github.com/abdelazizmarhoum/full-crud/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "full-crud",
+    "crud",
+    "rest",
+    "api",
+    "typescript",
+    "openapi"
+  ]
 }

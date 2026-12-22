@@ -1,6 +1,6 @@
 {
   "name": "@full-crud/express",
-  "version": "2.0.0-alpha.0",
+  "version": "2.0.0",
   "description": "Express (v4 & v5) HTTP adapter for full-crud.",
   "license": "MIT",
   "author": "MARHOUM Abdelaziz",
@@ -43,5 +43,25 @@
     "@types/supertest": "^6.0.2",
     "express": "^4.21.2",
     "supertest": "^7.0.0"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abdelazizmarhoum/full-crud.git",
+    "directory": "packages/express"
+  },
+  "homepage": "https://github.com/abdelazizmarhoum/full-crud#readme",
+  "bugs": {
+    "url": "https://github.com/abdelazizmarhoum/full-crud/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "full-crud",
+    "crud",
+    "rest",
+    "api",
+    "typescript",
+    "express"
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "name": "@full-crud/compliance-tests",
-  "version": "2.0.0-alpha.0",
+  "version": "2.0.0",
   "description": "Shared Adapter Compliance Test Suite for full-crud database adapters.",
   "license": "MIT",
   "author": "MARHOUM Abdelaziz",
@@ -25,7 +25,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
   "scripts": {
     "build": "tsup",
@@ -36,5 +37,25 @@
   },
   "peerDependencies": {
     "vitest": "^2.0.0 || ^3.0.0"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abdelazizmarhoum/full-crud.git",
+    "directory": "packages/compliance-tests"
+  },
+  "homepage": "https://github.com/abdelazizmarhoum/full-crud#readme",
+  "bugs": {
+    "url": "https://github.com/abdelazizmarhoum/full-crud/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "full-crud",
+    "crud",
+    "rest",
+    "api",
+    "typescript",
+    "compliance-tests"
+  ]
 }

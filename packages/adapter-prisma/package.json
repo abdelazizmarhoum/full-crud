@@ -1,6 +1,6 @@
 {
   "name": "@full-crud/adapter-prisma",
-  "version": "2.0.0-alpha.0",
+  "version": "2.0.0",
   "description": "Prisma ORM database adapter for full-crud (PostgreSQL, MySQL, SQLite, SQL Server, MongoDB).",
   "license": "MIT",
   "author": "MARHOUM Abdelaziz",
@@ -25,7 +25,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
   "scripts": {
     "build": "tsup",
@@ -36,5 +37,25 @@
   },
   "devDependencies": {
     "@full-crud/compliance-tests": "workspace:*"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abdelazizmarhoum/full-crud.git",
+    "directory": "packages/adapter-prisma"
+  },
+  "homepage": "https://github.com/abdelazizmarhoum/full-crud#readme",
+  "bugs": {
+    "url": "https://github.com/abdelazizmarhoum/full-crud/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "full-crud",
+    "crud",
+    "rest",
+    "api",
+    "typescript",
+    "adapter-prisma"
+  ]
 }

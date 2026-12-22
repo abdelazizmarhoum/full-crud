@@ -1,6 +1,6 @@
 {
   "name": "@full-crud/fastify",
-  "version": "2.0.0-alpha.0",
+  "version": "2.0.0",
   "description": "Fastify plugin HTTP adapter for full-crud.",
   "license": "MIT",
   "author": "MARHOUM Abdelaziz",
@@ -40,5 +40,25 @@
   },
   "devDependencies": {
     "fastify": "^5.2.1"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abdelazizmarhoum/full-crud.git",
+    "directory": "packages/fastify"
+  },
+  "homepage": "https://github.com/abdelazizmarhoum/full-crud#readme",
+  "bugs": {
+    "url": "https://github.com/abdelazizmarhoum/full-crud/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "full-crud",
+    "crud",
+    "rest",
+    "api",
+    "typescript",
+    "fastify"
+  ]
 }

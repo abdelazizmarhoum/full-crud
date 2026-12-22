@@ -1,0 +1,64 @@
+{
+  "name": "@full-crud/adapter-mssql",
+  "version": "2.0.0",
+  "description": "Microsoft SQL Server (MSSQL) database adapter for full-crud.",
+  "license": "MIT",
+  "author": "MARHOUM Abdelaziz",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abdelazizmarhoum/full-crud.git",
+    "directory": "packages/adapter-mssql"
+  },
+  "homepage": "https://github.com/abdelazizmarhoum/full-crud#readme",
+  "bugs": {
+    "url": "https://github.com/abdelazizmarhoum/full-crud/issues"
+  },
+  "keywords": [
+    "full-crud",
+    "crud",
+    "mssql",
+    "sql-server",
+    "adapter",
+    "typescript"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@full-crud/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "mssql": ">=9.0.0"
+  },
+  "devDependencies": {
+    "@types/mssql": "^12.3.2"
+  }
+}

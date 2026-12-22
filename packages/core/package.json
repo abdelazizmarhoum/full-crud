@@ -1,6 +1,6 @@
 {
   "name": "@full-crud/core",
-  "version": "2.0.0-alpha.0",
+  "version": "2.0.0",
   "description": "Framework-agnostic, database-agnostic core CRUD engine for full-crud.",
   "license": "MIT",
   "author": "MARHOUM Abdelaziz",
@@ -32,5 +32,25 @@
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abdelazizmarhoum/full-crud.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/abdelazizmarhoum/full-crud#readme",
+  "bugs": {
+    "url": "https://github.com/abdelazizmarhoum/full-crud/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "full-crud",
+    "crud",
+    "rest",
+    "api",
+    "typescript",
+    "core"
+  ]
 }

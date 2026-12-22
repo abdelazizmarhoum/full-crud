@@ -230,7 +230,7 @@ export class MongooseAdapter<
 
   public async update(id: ID, data: Partial<T>): Promise<T | null> {
     let q = this.model.findByIdAndUpdate(id, data as Record<string, unknown>, {
-      new: true,
+      returnDocument: 'after',
       runValidators: true,
     });
     if (this.useLean && typeof q.lean === 'function') {
