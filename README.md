@@ -1,191 +1,128 @@
-# full-crud
+# full-crud v2
 
-## Automated CRUD API Generator for Express and Mongoose
+**TypeScript-first, framework-agnostic, and database-agnostic CRUD engine for Node.js (18/20/22+) and Edge runtimes.**
 
-`full-crud` is a high-level utility that eliminates repetitive CRUD controller boilerplate in Express.js applications using Mongoose. Generate complete, production-ready REST APIs with pagination, filtering, and field selection in a single line of code.
-
----
-
-## Table of Contents
-
-- [Installation](#installation)
-- [Quick Start](#quick-start)
-- [Features](#features)
-- [API Reference](#api-reference)
-- [Configuration Options](#configuration-options)
-- [Error Handling](#error-handling)
-- [License](#license)
+Define your resource rules once — filtering, pagination, validation, hooks, RBAC, multi-tenant row-level scoping, soft deletes, bulk operations, and OpenAPI 3.1 docs — and run them on **Express**, **Fastify**, or **Hono** backed by **Prisma**, **Drizzle**, **Mongoose**, or **Memory**.
 
 ---
 
-## Installation
+## Architecture
 
-```bash
-npm install full-crud
+```text
+[ Express / Fastify / Hono ]  →  [ @full-crud/core ]  →  [ Prisma / Drizzle / Mongoose / Memory ]
 ```
 
-**Peer Dependencies:**
-- `express` any version
-- `mongoose` any version
+## Packages
+
+| Package | Description |
+| :--- | :--- |
+| [`@full-crud/core`](./packages/core) | Core CRUD engine, safe Query AST, offset & cursor pagination, Standard Schema validation, hooks, RBAC/scoping, soft deletes, bulk ops, `MemoryAdapter` |
+| [`@full-crud/express`](./packages/express) | Express v4 & v5 router adapter + `autowireExpress` |
+| [`@full-crud/fastify`](./packages/fastify) | Native Fastify plugin adapter |
+| [`@full-crud/hono`](./packages/hono) | Pure Web Standards Hono adapter (Node, Bun, Deno, Cloudflare Workers) |
+| [`@full-crud/adapter-prisma`](./packages/adapter-prisma) | Prisma ORM adapter (PostgreSQL, MySQL, SQLite, SQL Server, MongoDB) |
+| [`@full-crud/adapter-drizzle`](./packages/adapter-drizzle) | Drizzle ORM adapter (PostgreSQL, MySQL, SQLite, Edge DBs) |
+| [`@full-crud/adapter-mongoose`](./packages/adapter-mongoose) | Mongoose ODM adapter (MongoDB) |
+| [`@full-crud/openapi`](./packages/openapi) | OpenAPI 3.1 spec generator + Scalar & Swagger UI HTML helpers |
+| [`@full-crud/compliance-tests`](./packages/compliance-tests) | Shared Vitest compliance suite for validating any database adapter |
 
 ---
 
 ## Quick Start
 
-### 1. Automatic Model Registration (Autowire)
+### 1. Define a Resource (Framework & DB Agnostic)
 
-Register all Mongoose models in a directory as REST endpoints automatically:
+```ts
+import { defineResource, EXTENDED_OPERATIONS } from '@full-crud/core';
+import { prismaAdapter } from '@full-crud/adapter-prisma'; // or drizzleAdapter / mongooseAdapter / memoryAdapter
 
-```javascript
-const express = require('express');
-const mongoose = require('mongoose');
-const { autowire } = require('full-crud');
-
-const app = express();
-app.use(express.json());
-
-// Connect to your MongoDB database
-mongoose.connect('mongodb://localhost:27017/myapp');
-
-// Automatically creates CRUD endpoints for all models in ./models
-// Example: User model -> GET /api/users, POST /api/users, etc.
-autowire(app, './models');
-
-app.listen(3000, () => console.log('Server running on port 3000'));
-```
-
-### 2. Manual Model Mounting
-
-Mount specific models to custom paths with additional configuration:
-
-```javascript
-const { mountCrud } = require('full-crud');
-const User = require('./models/User');
-
-// Register User model at /api/users
-mountCrud(app, '/api/users', User, {
-  pagination: { defaultLimit: 25, maxLimit: 100 }
+export const usersResource = defineResource({
+  name: 'users',
+  adapter: prismaAdapter(prisma.user),
+  operations: [...EXTENDED_OPERATIONS],
+  filterableFields: ['role', 'status', 'age'],
+  sortableFields: ['createdAt', 'name', 'age'],
+  selectableFields: ['id', 'name', 'email', 'role'],
+  searchableFields: ['name', 'email'],
+  hiddenFields: ['passwordHash'],
+  pagination: { mode: 'both', defaultLimit: 20, maxLimit: 100 },
+  softDelete: { enabled: true, field: 'deletedAt' },
+  policies: {
+    authorize: (op, ctx) => op !== 'delete' || ctx.user?.role === 'admin',
+    scope: (_op, ctx) => ({ orgId: ctx.user.orgId }),
+  },
 });
 ```
 
-### 3. Standalone Controller Builder
+### 2. Mount in Express, Fastify, or Hono
 
-Create reusable controller instances with a fluent API:
+```ts
+// Express (v4 & v5)
+import { expressCrud } from '@full-crud/express';
+app.use('/api/users', expressCrud(usersResource));
 
-```javascript
-const { makeCrud } = require('full-crud');
-const User = require('./models/User');
+// Fastify
+import { fastifyCrud } from '@full-crud/fastify';
+app.register(fastifyCrud, { prefix: '/api/users', resource: usersResource });
 
-// Create a fully configured controller
-const userController = makeCrud(User)
-  .pagination({ defaultLimit: 50 })
-  .beforeCreate(async (data) => {
-    // Hash password before saving
-    if (data.password) {
-      data.password = await bcrypt.hash(data.password, 10);
-    }
-    return data;
-  });
+// Hono (Node / Bun / Deno / Cloudflare Workers)
+import { honoCrud } from '@full-crud/hono';
+app.route('/api/users', honoCrud(usersResource));
+```
 
-// Use in your Express routes
-app.get('/api/users', userController.getAll);
-app.post('/api/users', userController.create);
+### 3. Auto-Generate OpenAPI 3.1 Docs
+
+```ts
+import { generateOpenApiSpec, createScalarHtml } from '@full-crud/openapi';
+
+const spec = generateOpenApiSpec([usersResource], { title: 'My API', version: '2.0.0' });
+app.get('/openapi.json', (_req, res) => res.json(spec));
+app.get('/docs', (_req, res) => res.type('html').send(createScalarHtml('/openapi.json')));
 ```
 
 ---
 
-## Features
+## Built-In Query Capabilities
 
-### Automated CRUD Operations
-- **GET** `/resource` - Retrieve all resources with pagination & filtering
-- **GET** `/resource/:id` - Retrieve single resource by ID
-- **POST** `/resource` - Create new resource
-- **PUT** `/resource/:id` - Update existing resource
-- **DELETE** `/resource/:id` - Delete resource
+- **Operators**: `?age[gte]=18&age[lt]=65&role[in]=admin,editor&name[contains]=ali&bio[isNull]=true`
+- **Search**: `?search=alice`
+- **Sorting**: `?sort=-createdAt,name`
+- **Field Selection**: `?fields=id,name,email` (strictly enforces `selectableFields` & strips `hiddenFields`)
+- **Pagination**: Offset (`?page=2&limit=20`) and Cursor (`?cursor=...&limit=20`)
+- **Soft Deletes**: `?includeDeleted=true` and `POST /:id/restore`
+- **Bulk Operations**: `POST /bulk` and `DELETE /bulk`
 
-### Built-in Query Parameters
-All list endpoints (`GET /resource`) support the following query parameters:
+---
 
-| Parameter | Description | Example |
-|-----------|-------------|---------|
-| `page` | Page number for pagination | `?page=2` |
-| `limit` | Items per page | `?limit=50` |
-| `sort` | Sort by field (prefix with `-` for descending) | `?sort=-createdAt` |
-| `fields` | Select specific fields | `?fields=name,email,createdAt` |
-| `[field]` | Filter by any model field | `?status=active&category=electronics` |
+## Development & Testing
 
-### Automatic Response Format
-All responses follow a consistent format:
+```bash
+pnpm install        # Install workspace dependencies
+pnpm build          # Build ESM + CJS + .d.ts for all packages
+pnpm typecheck      # Strict TypeScript check across all packages
+pnpm test           # Run all unit, HTTP, and DB compliance tests
+pnpm bench          # Run @full-crud/core micro-benchmark
+```
 
-```javascript
-// Success response (GET ALL)
-{
-  "success": true,
-  "count": 20,
-  "pagination": {
-    "page": 1,
-    "limit": 20,
-    "totalPages": 5,
-    "totalItems": 100
-  },
-  "data": [ /* array of resources */ ]
-}
-
-// Success response (GET BY ID / CREATE)
-{
-  "success": true,
-  "data": { /* resource data */ }
-}
+For real database integration testing locally:
+```bash
+docker compose up -d                    # Postgres 16, MySQL 8, MongoDB 7
+docker compose --profile mssql up -d    # Include SQL Server 2022
+docker compose --profile oracle up -d   # Include Oracle Free
 ```
 
 ---
 
-## API Reference
+## Documentation
 
-### `autowire(app, modelsPath, options)`
-Automatically registers CRUD routes for all Mongoose models in a directory.
-
-**Options:**
-- `prefix` (String): URL prefix (default: `/api`)
-- `logging` (Boolean): Enable route table logging in terminal (default: `true`)
-
-### `mountCrud(app, path, Model, options)`
-Mounts CRUD operations for a single model at a specified path.
-
-### `makeCrud(Model, options)`
-Creates a CRUD controller instance with a fluent API for method chaining.
-
----
-
-## Configuration Options
-
-### Fluent API Methods
-```javascript
-const controller = makeCrud(User)
-  .pagination({ defaultLimit: 30, maxLimit: 100 }) // Configure pagination
-  .only(['getAll', 'getById', 'create'])           // Enable only specific operations
-  .middleware('create', [auth, validateUser])      // Add middleware per operation
-  .beforeCreate(async (data, req) => data)         // Add pre-save hook
-  .afterCreate(async (doc, req) => {})             // Add post-save hook
-  .beforeUpdate(async (data, req) => data);        // Add pre-update hook
-```
-
----
-
-## Error Handling
-
-`full-crud` provides comprehensive error handling for Mongoose validation, cast errors (invalid IDs), and duplicate entries:
-
-```javascript
-// Error response
-{
-  "success": false,
-  "error": "Validation Error",
-  "details": "User validation failed: email: Path `email` is required."
-}
-```
-
----
+- [Documentation Index](./docs/README.md)
+- [Architecture Overview](./docs/architecture.md)
+- [Core CRUD Engine](./docs/core-engine.md)
+- [Database Adapters](./docs/database-adapters.md)
+- [HTTP Adapters](./docs/http-adapters.md)
+- [Testing Strategy](./docs/testing-strategy.md)
+- [v1 → v2 Migration Guide](./docs/migration-v1-to-v2.md)
+- [Project Phases Roadmap](./docs/phases/README.md)
 
 ## License
 

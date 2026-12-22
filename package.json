@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "bench": "node scripts/bench.mjs",
     "test:v1": "node test.js"
   },
   "author": "MARHOUM Abdelaziz",
